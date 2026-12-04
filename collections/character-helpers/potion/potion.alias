@@ -1,0 +1,831 @@
+<drac2>
+# Potion Alias - Refactored to use core helpers
+# Originally by justhalf, modified by Triboar Guildhall
+
+# Import core helpers (replaces jh, dicelib)
+using(core='2a89d67d-620f-4904-9a5d-ee2893708cf3')
+
+al_name = 'potion'
+footer = f'!{al_name} ? | Potion Alias - Triboar Guildhall'
+
+# ============================================================
+# SETUP - Character and combat info
+# ============================================================
+
+ch = character()
+ch_color = ch.csettings.get('color', None)
+if ch_color is not None:
+    ch_color = f'#{ch_color:X}'
+else:
+    ch_color = color
+ch_image = ch.image
+co = combat()
+if co and co.me:
+    ch_name = co.me.name
+else:
+    ch_name = ch.name
+
+# Default attack args (used for target-specific argument parsing)
+DEF_ATTACK_ARGS = {
+    '-t': True, '-rr': True, 'adv': False, 'dis': False, 'eadv': False,
+    'hit': False, 'miss': False, '-attackroll': True, 'attackmin': True,
+    'crit': False, '-ac': True, '-b': True, '-criton': True, 'pass': False,
+    'fail': False, 'sadv': False, 'sdis': False, '-dc': True, '-sb': True,
+    '-save': True, 'max': False, 'nocrit': False, '-d': True, '-c': True,
+    '-mi': True, 'savage': False, '-cantripdice': True, '-critdice': True,
+    'magical': False, 'silvered': False, '-dtype': True, '-resist': True,
+    '-immune': True, '-vuln': True, '-neutral': True, '-dur': True,
+    '-amt': True, '-l': True, '-i': False, '-ability': True, '-cb': True,
+    '-mc': True, '-cdc': True, 'cadv': False, 'cdis': False, 'cpass': False,
+    'cfail': False, '-selfability': True, '-selfcb': True, 'selfcadv': False,
+    'selfcdis': False, '-selfmc': True, '-choice': True, '-h': False,
+    '-phrase': True, '-title': True, '-f': True, '-thumb': True,
+}
+
+def escape(v):
+    return v.replace('"', '\\"')
+
+# ============================================================
+# SUBSCRIPTION LOADING (simplified from sublib)
+# ============================================================
+
+def load_subscriptions():
+    """Load potion subscriptions from svars/uvars."""
+    subbed_gvars = {}
+    # Default subscription
+    subbed_gvars['c171ffa3-a197-4e07-86bd-6c05aeb6605e'] = {
+        'source': 'DMG2024',
+        'name': 'DMG 2024 Potions'
+    }
+    # Server subscriptions
+    try:
+        server_gvars = load_json(get_svar('subbed_potions', '{}'))
+        subbed_gvars.update(server_gvars)
+    except:
+        pass
+    # User subscriptions
+    try:
+        user_gvars = load_json(get_uvar('subbed_potions', '{}'))
+        subbed_gvars.update(user_gvars)
+    except:
+        pass
+    return subbed_gvars
+
+subbed_gvars = load_subscriptions()
+
+# ============================================================
+# HELP TEXT
+# ============================================================
+
+args = &ARGS&
+
+al_desc = (f'__**Usage**__:\n'
+           f'`!{al_name} <potion name> (-t target)* (-choice option) (-rr n) (nobag) (-bag bagName) '
+           f'(-dur <duration>) (max/gift/sadv/sdis) (-d <dmg dice>)`\n'
+           f'* Administer the named potion to self, or to target(s) if specified\n'
+           f'* `-choice option` to configure the potion (for example, `-choice grease` for Oil of Slipperiness)\n'
+           f'* `-rr n` to apply the potions multiple times (for example, for Potion of Healing)\n'
+           f'* `nobag` to ignore bag management\n'
+           f'* `-bag bagName` to prioritize `bagName` when looking for matching potions\n'
+           f'* `-dur <duration>` to override the default duration. Accepts dice string as well.\n'
+           f'* `max`/`gift` to maximize healing/damage (i.e., for Gift of the Ever-Living Ones warlock invocations)\n'
+           f'* `sadv/sdis` to give adv/dis to saving throws (e.g., Potion of Poison)\n'
+           f'* `-d <dmg_dice>` to add more damage (if positive) or healing (if negative)\n'
+           f'* `nomap` to not handle map (e.g., Potion of Growth and Diminution changing size)\n\n'
+           f'`!{al_name} info <potion name>`\n'
+           f'* Describes the potion and the available options for `-choice`\n\n'
+           f'`!{al_name} list`\n'
+           f'* Lists all supported potions that you have subscribed (see `!potion sub` for more)\n\n'
+           f'`!{al_name} setup <potion name> (same args as using it)`\n'
+           f'* Sets up a default arguments for a specific potion. Put an empty string "" to setup for all potions.\n'
+           f'* This setting is per-character\n\n'
+           f'To default to not using bag management, you can do `!{al_name} setup "" nobag` (and you can undo it by '
+           f'doing `!{al_name} setup ""`).\n\n'
+           f'__Example__\n'
+           f'`!{al_name} heal -rr 3` to drink 3 Potion of Healing\n'
+           f'`!{al_name} grow -t Alex` to feed Potion of Growth to Alex\n'
+           f'`!{al_name} slip -choice free` to apply Oil of Slipperiness to gain Freedom of Movement spell effect'
+           )
+
+if not args or args[0] in ['?', 'help']:
+    return core.embed(
+        title=f'{ch.name} wants to drink a potion!',
+        desc=al_desc,
+        color=ch_color,
+        thumb=ch_image,
+        footer=footer
+    )
+
+# ============================================================
+# CONSTANTS
+# ============================================================
+
+stat_map = {
+    'str': 'strength', 'dex': 'dexterity', 'con': 'constitution',
+    'int': 'intelligence', 'wis': 'wisdom', 'cha': 'charisma',
+}
+size_map = {
+    'T': 'Tiny', 'S': 'Small', 'M': 'Medium',
+    'L': 'Large', 'H': 'Huge', 'G': 'Gargantuan',
+}
+
+fs = []
+warns = []
+errs = []
+invalid_gvars = []
+
+# ============================================================
+# LOAD POTIONS FROM SUBSCRIPTIONS
+# ============================================================
+
+def force_json(v, default):
+    try:
+        return [item for item in load_json(v) if item is not None]
+    except:
+        return default
+
+potions_by_name = {}
+for gvar, sub_data in subbed_gvars.items():
+    try:
+        cur_potions = load_json(get_gvar(gvar) or '[]')
+        for potion in cur_potions:
+            potion_name = potion['name'].lower()
+            if potion_name not in potions_by_name:
+                potions_by_name[potion_name] = []
+            potions_by_name[potion_name].append((potion, 'Subscription'))
+    except:
+        invalid_gvars.append(gvar)
+
+# Load homebrew potions
+hb_var = 'potionHomebrew'
+hb_subdatas = force_json(get_svar(hb_var), []) + [None] + force_json(get_uvar(hb_var), [])
+hb_potions = []
+default_source = f'{ctx.guild.name} Homebrew'
+for hb_subdata in hb_subdatas:
+    if hb_subdata is None:
+        default_source = f'{ctx.author.display_name} Homebrew'
+        continue
+    if typeof(hb_subdata) == 'str':
+        gvar = hb_subdata
+        if gvar in subbed_gvars:
+            continue
+        try:
+            _hb_potions = load_json(get_gvar(gvar) or '[]') or []
+            hb_potions.extend([(hb_potion, gvar.split('-')[0]) for hb_potion in _hb_potions])
+        except:
+            invalid_gvars.append(gvar)
+            continue
+    else:
+        hb_potion = hb_subdata
+        hb_potions.append((hb_potion, default_source))
+
+# Add homebrew potions and disambiguate
+invalid_potions = []
+for potion, source in hb_potions:
+    try:
+        potion_name = potion['name'].lower()
+        if potion_name in potions_by_name:
+            ignore = False
+            for p, p_source in potions_by_name[potion_name]:
+                if p == potion:
+                    ignore = True
+                    break
+            if not ignore:
+                potions_by_name[potion_name].append((potion, source))
+        else:
+            potions_by_name[potion_name] = [(potion, source)]
+    except:
+        invalid_potions.append(potion)
+
+potions = []
+for name, potions_same_name in potions_by_name.items():
+    for idx, (p, p_source) in enumerate(potions_same_name):
+        if len(potions_same_name) > 1:
+            p['name'] = f'{p["name"]} [{idx}-{p_source}]'
+            if 'aliases' in p:
+                p['aliases'] = [f'{alias} [{idx}-{p_source}]' for alias in p['aliases']]
+        potions.append(p)
+
+if invalid_gvars:
+    warns.append(("Invalid Homebrew GVar", f'Invalid gvar addresses found. Check `!svar {hb_var}` and `!uvar {hb_var}`'))
+if invalid_potions:
+    warns.append(("Invalid Homebrew Potion", 'One or more homebrew potions has an invalid format'))
+
+# ============================================================
+# ARGUMENT PARSING
+# ============================================================
+
+arg_config = {'-d':True, '-t':True, '-choice':True, '-rr':True, '-h':True, 'nobag':False, '-bag':True,
+              'sadv':False, 'sdis':False, 'max':False, '-dur':True, 'nomap':False, 'gift':False}
+
+config_cvar = 'potionSettings'
+c_config = load_json(ch.get_cvar(config_cvar, '{}'))
+do_setup = False
+do_info = False
+
+if args[0] == 'list':
+    p_list = '\n* '.join([(f'Here is the list of potions you subscribed to. '
+                           f'Use `!{al_name} info <potion name>` to read more about each potion.')]+
+                          [f'{potion["name"]}{" ("+potion["source"]+")" if "source" in potion else ""}'
+                           for potion in potions])
+    return core.embed(
+        title=f'{ch.name} browses the available potion list!',
+        desc=p_list,
+        fields=warns,
+        color=ch_color,
+        thumb=ch_image,
+        footer=footer
+    )
+elif args[0] == 'setup':
+    do_setup = True
+    args = args[1:]
+    if not args:
+        s_setup = []
+        for _potion, _config in c_config.items():
+            s_config = ' '.join(f'"{escape(v)}"' for v in _config)
+            s_setup.append(f'{_potion}: `{s_config}`')
+        if not s_setup:
+            s_setup = f'You do not have any existing potion setup. Start one with `!{al_name} setup <args>`.'
+        else:
+            s_setup = '\n* '.join(['Current potion setup:']+s_setup)
+        return core.embed(
+            title=f'{ch.name} looks at their potion setup!',
+            desc=s_setup,
+            fields=[('Potion Setup Help', f'You can run `!{al_name} setup help` for more information on setup.')],
+            color=ch_color,
+            thumb=ch_image,
+            footer=footer
+        )
+    elif args[0] in ['?', 'h', 'help']:
+        desc = (f'## For players:\n'
+                f'`!{al_name} setup <args>`\n'
+                f'* You can set up some common arguments for each potion that will automatically applied when you '
+                f'use that potion. You can also specify global arguments which apply to all potions by specifying '
+                f'an empty potion `""`, like so:\n'
+                f'  `!{al_name} setup "" [args]`\n\n'
+                f'__Examples__\n'
+                f'* After you set up\n'
+                f'  * `!{al_name} setup slipperi -choice freedom`\n'
+                f'  you can simply run `!{al_name} slipper` and it will automatically choose the Freedom of Movement '
+                f'version of the Oil of Slipperiness\n'
+                f'* For global setting to not use OTFBM map (used in Potion of Growth/Diminution), you can do:\n'
+                f'  * `!{al_name} setup "" nomap`\n\n'
+                f'## For server admins:\n'
+                f'You can have a default server-wide list of potions, available to all players in the server.\n'
+                f'The potion list is stored in the svar `{hb_var}`, containing a list. Each item in the list can '
+                f'be a GVar address, or a JSON object describing a single potion.\n\n'
+                f'To see how to format the potion object for a homebrew potion, see `!{al_name} hb`')
+        return core.embed(
+            title='Potion Setup Manual',
+            desc=desc,
+            color=ch_color,
+            thumb=ch_image,
+            footer=footer
+        )
+elif args[0] == 'info':
+    do_info = True
+    args = args[1:]
+    if not args:
+        return core.embed(
+            title=f'{ch.name} tries to read potion info!',
+            desc=f'Potion name missing.\n\n**__Usage__**\n`!{al_name} info <potion name>`',
+            fields=warns,
+            color=ch_color,
+            thumb=ch_image,
+            footer=footer
+        )
+elif args[0] == 'hb':
+    # Homebrew help - inline the content that was in the gvar
+    hb_help = """### Homebrewing a Potion
+
+You can make your own potion which the alias `!potion` can run for you. To do that, list your homebrewed potions in the uvar `potionHomebrew`.
+
+The content should be a JSON list, each containing either a gvar address or a potion object. A potion object is a dictionary with these keys:
+* name -> string
+* aliases -> list of string
+* description -> string
+* help -> string
+* showHelp -> boolean
+* cc -> list of dictionary containing argument to create_cc
+* automation -> gvar address or automation object
+* source -> string
+
+For a practical example, look at the DMG 2024 potions gvar: `c171ffa3-a197-4e07-86bd-6c05aeb6605e`"""
+    return core.embed(
+        title=f'{ch.name} reads how to homebrew a potion!',
+        desc=hb_help,
+        fields=warns,
+        color=ch_color,
+        thumb=ch_image,
+        footer=footer
+    )
+
+k_args, l_args = core.take_args(args, arg_config)
+if len(l_args) == 0 and not do_info:
+    warns.append(('Warning', f'You seem to attempt to set up a global config since no potion name was provided. '
+                  f'In that case, please use `""` (two double quotes) as the potion name.'))
+    return core.embed(
+        title=f'{ch.name} wants to setup a potion!',
+        desc=al_desc,
+        fields=warns,
+        color=ch_color,
+        thumb=ch_image,
+        footer=footer
+    )
+if l_args != args[:len(l_args)] and not do_info:
+    first_idx_nomatch = 0
+    while first_idx_nomatch < min(len(l_args), len(args[:len(l_args)])):
+        if l_args[first_idx_nomatch] != args[first_idx_nomatch]:
+            break
+        first_idx_nomatch += 1
+    warns.append(('Error', f'Unrecognized arguments: {" ".join(l_args[first_idx_nomatch:])}'))
+    return core.embed(
+        title=f'{ch.name} wants to drink a potion!',
+        desc=al_desc,
+        fields=warns,
+        color=ch_color,
+        thumb=ch_image,
+        footer=footer
+    )
+
+# ============================================================
+# POTION NAME LOOKUP
+# ============================================================
+
+if do_setup and l_args[0] == '':
+    potion = None
+    potion_name = ''
+else:
+    if do_info:
+        l_args = args
+    # Use unified search with alias support
+    search_query = ' '.join(l_args)
+    f_potions = core.search_items(search_query, potions, aliases_key='aliases')
+    if not f_potions:
+        errs.append(('Potion not Found', f'The potion "{search_query}" is not found.'))
+    if len(f_potions) > 1:
+        multpot_s = '\n'.join([f'* {p["name"]}' for p in f_potions])
+        errs.append(('Ambiguous Potion Name', f'The potion "{search_query}" matches these potions:\n{multpot_s}'))
+    if errs:
+        title = f'{ch.name} failed to {"read a potion manual" if do_info else "use a potion"}!'
+        return core.embed(
+            title=title,
+            desc=f'{al_desc}\n\n**__Error__**: Ambiguous or unknown potion.\n__No potion effect has been applied to anyone.__',
+            fields=errs+warns,
+            color=ch_color,
+            thumb=ch_image,
+            footer=footer
+        )
+    potion = f_potions[0]
+    potion_name = potion['name']
+
+# ============================================================
+# SETUP / INFO HANDLING
+# ============================================================
+
+if do_setup:
+    if len(l_args) != len(args):
+        c_config[potion_name] = args[len(l_args):]
+        title = f'{ch.name} sets up default {"global " if not potion_name else ""}config{"" if not potion_name else " for "+potion_name}!'
+    else:
+        old_config = c_config.get(potion_name, '')
+        c_config = {k:v for k,v in c_config.items() if k != potion_name}
+        title = f'{ch.name} removes the default {"global " if not potion_name else ""}config{"" if not potion_name else " for "+potion_name}!'
+        fs.append((f'Old config for {"Global Config" if not potion_name else potion_name}', str(old_config)))
+    ch.set_cvar(config_cvar, dump_json(c_config))
+    s_setup = []
+    for _potion, _config in c_config.items():
+        s_config = ' '.join(f'"{escape(v)}"' for v in _config)
+        s_setup.append(f'{_potion or "Global Config"}: `{s_config}`')
+    if not s_setup:
+        s_setup = f'You do not have any existing potion setup. Start one with `!{al_name} setup <args>`.'
+    else:
+        s_setup = '\n* '.join(['Current potion setup:']+s_setup)
+    return core.embed(title=title, desc=s_setup, fields=fs, color=ch_color, thumb=ch_image, footer=footer)
+
+if do_info:
+    if 'help' in potion:
+        fs.append(('Avrae Tips', potion['help']))
+    return core.embed(
+        title=f'{ch.name} reads the manual for {potion["name"]}!',
+        desc=potion['description'],
+        fields=fs,
+        color=ch_color,
+        thumb=ch_image,
+        footer=footer
+    )
+
+# ============================================================
+# USING THE POTION
+# ============================================================
+
+k_args_override, l_args_override = core.take_args(args, arg_config)
+args = args + c_config.get("", []) + c_config.get(potion_name, [])
+k_args, l_args = core.take_args(args, arg_config)
+
+d_dmg = '+'.join(k_args['-d'])
+a_sadv = min(1, k_args['sadv'])-min(1, k_args['sdis'])
+has_gift = bool(k_args['gift'])
+do_max = bool(k_args['max']) or has_gift
+dur = (k_args['-dur']+[None])[0]
+rr = int((k_args['-rr']+['1'])[0])
+ignore_bag = bool(k_args['nobag'])
+ignore_bag_override = bool(k_args_override['nobag'])
+bag_names = k_args['-bag']
+bag_names_override = k_args_override['-bag']
+
+if ignore_bag_override and bag_names_override:
+    ignore_bag = True
+    bag_names = []
+    warns.append(('Ignoring bag but `-bag` is provided', 'You specified both `nobag` and `-bag`. Ignoring the bags for now.'))
+elif bag_names and ignore_bag_override:
+    bag_names = []
+    ignore_bag = ignore_bag_override
+elif ignore_bag and bag_names_override:
+    ignore_bag = False
+    bag_names = bag_names_override
+
+nomap = bool(k_args['nomap'])
+choice = (k_args['-choice']+[None])[0]
+if choice is not None:
+    choice = str(choice)
+
+# ============================================================
+# PROCESS AUTOMATION
+# ============================================================
+
+p_name = potion['name']
+p_desc = potion['description']
+p_help = potion.get('help', '')
+f_help = [('Avrae Tips', p_help)] if p_help else []
+
+p_auto = potion['automation']
+if typeof(p_auto) == 'str':
+    try:
+        gvar_val = get_gvar(p_auto)
+    except:
+        return core.embed(title=f'Invalid automation for potion {p_name}',
+            desc='The automation is neither a valid gvar address nor an automation object.',
+            color=ch_color, footer=footer)
+    try:
+        p_auto = load_yaml(gvar_val)
+    except:
+        try:
+            p_auto = load_json(gvar_val)
+        except:
+            return core.embed(title=f'Invalid automation for potion {p_name}',
+                desc=f'The gvar does not contain valid YAML or JSON: {p_auto}',
+                color=ch_color, footer=footer)
+    p_auto = p_auto['automation']
+
+if p_auto and p_auto[0]['type'] != 'condition':
+    p_auto[:] = [{'type': 'condition', 'condition': 'choice in ""', 'onTrue': p_auto[:], 'onFalse': []}]
+
+p_choices = {}
+p_targets = {}
+for p_branch in p_auto:
+    p_cond = p_branch['condition'].strip()
+    if '==' in p_cond:
+        p_cond = p_branch['condition'].split('==', maxsplit=1)[1].strip()[1:-1]
+    else:
+        p_cond = p_branch['condition'].split(' in ', maxsplit=1)[1].strip()[1:-1]
+    if p_branch['onTrue'][0]['type'] == 'target':
+        p_effects = p_branch['onTrue'][0]['effects']
+        p_targets[p_cond] = p_branch['onTrue'][0]['target']
+    else:
+        p_effects = p_branch['onTrue']
+        p_targets[p_cond] = 'all'
+    p_choices[p_cond] = p_effects
+
+if len(p_choices) == 1:
+    p_choices = {'':list(p_choices.values())[0]}
+
+k_choice = None
+valid_s = '\n'.join([f'* {option}' for option in p_choices if option])
+if len(p_choices) <= 1:
+    k_choice = ''
+if choice is None:
+    if '' in p_choices:
+        k_choice = ''
+else:
+    k_choice = ([k for k in p_choices if choice.lower() == k.lower()]+[None])[0]
+    if k_choice is None:
+        k_choice = ([k for k in p_choices if choice.lower() in k.lower()]+[None])[0]
+
+if k_choice is None:
+    fs.append(('Invalid potion option!', f'The choice "{choice}" is not valid for {p_name}.\nValid choices are:\n{valid_s}'))
+    return core.embed(title=f'{ch.name} picked an invalid option', desc=f'{ch.name} is attempting to use {p_name}.',
+        fields=fs+f_help, color=ch_color, thumb=ch_image, footer=footer)
+
+p_choice = p_choices.get(k_choice, [])
+
+if p_targets[k_choice] == 'self':
+    k_args['-t'] = []
+
+# ============================================================
+# TARGET RESOLUTION
+# ============================================================
+
+t_uniq, t_mult, t_none = [], [], []
+if not co:
+    t_uniq.append(('*default*', [ch]))
+    if k_args['-t']:
+        warns.append(('Not in combat', 'Can only target your own active character when not in combat. Other targets ignored.'))
+elif not k_args['-t']:
+    if co.me:
+        t_uniq.append(('*default*', [co.me]))
+    else:
+        t_uniq.append(('*default*', [ch]))
+else:
+    t_uniq, t_mult, t_none = core.resolve_targets(k_args['-t'])
+    if t_mult:
+        mult_s = '\n'.join([f'* {t_arg} -> {", ".join(t.name for t in ts)}' for t_arg, ts in t_mult])
+        errs.append(('Ambiguous Targets', f'These targets match multiple combatants:\n{mult_s}'))
+    if t_none:
+        none_s = '\n'.join([f'* {t_arg}' for t_arg, _ in t_none])
+        errs.append(('Missing Targets', f'These targets do not match any combatants:\n{none_s}'))
+
+if errs:
+    uniq_s = '\n'.join([f'* {t_arg}: {ts[0].name}' for t_arg, ts in t_uniq]) if t_uniq else ''
+    desc_extra = f'These targets are confirmed valid:\n{uniq_s}\nBut there are ambiguous or invalid targets.\n' if uniq_s else 'There are ambiguous or invalid targets.\n'
+    return core.embed(
+        title=f'{ch.name} failed to use a potion!',
+        desc=f'{al_desc}\n\n**__Error__**: {desc_extra}__No potion effect has been applied to anyone.__',
+        fields=errs+warns,
+        color=ch_color,
+        thumb=ch_image if t_uniq else None,
+        footer=footer
+    )
+
+# ============================================================
+# APPLY EFFECTS
+# ============================================================
+
+if 'cc' in potion:
+    if t_uniq[0][1][0] in [ch, co.me if co else None]:
+        cc_created = []
+        for cc in potion['cc']:
+            if not ch.cc_exists(cc['name']):
+                cc_obj = ch.create_cc(**cc)
+                cc_created.append(f'**{cc_obj.name}**: {cc_obj}')
+        if cc_created:
+            fs.append(('Created Custom Counter'+'s'*(len(cc_created)>1), '\n'.join(cc_created)))
+    else:
+        fs.append(('No CC Created', 'This potion requires a CC, but the target is not the active character.'))
+
+p_count = 0
+results = []
+show_map = [False]
+
+for t_arg, [target] in t_uniq:
+    t, t_args = (t_arg.split('|', maxsplit=1)+[''])[:2]
+    t_keyargs, t_posargs = core.take_args(t_args.split(), keys=DEF_ATTACK_ARGS)
+    t_rr = int(([str(rr)]+t_keyargs['-rr'])[-1])
+    p_count += t_rr
+
+    t_choice = ([None]+t_keyargs['-choice'])[-1]
+    if not t_choice:
+        t_choice = ([arg for arg in t_posargs]+[k_choice])[0]
+    t_choice = ([k for k in p_choices if t_choice.lower() in k.lower()]+[None])[0]
+    if t_choice is None and len(p_choices) > 1:
+        t_choice = k_choice
+    tp_choice = p_choices.get(t_choice, p_choice)
+
+    def execute(effect):
+        if effect['type'] == 'ieffect2':
+            ef_name = effect['name']
+            if not nomap and ('enlarged' in ef_name.lower() or 'reduced' in ef_name.lower()):
+                if target != ch and target.note is not None:
+                    if target.get_effect(ef_name):
+                        results.append(f'Not changing size of {target.name}, only refreshing duration')
+                    else:
+                        map_dict = dict((kv.split(': ')+[None])[:2] for kv in target.note.split(' | ') if kv)
+                        size = map_dict.get('Size', 'M')[0].upper()
+                        if 'enlarged' in ef_name.lower():
+                            size = 'TSMLHG'[min(5,'TSMLHG'.index(size)+1)]
+                        else:
+                            size = 'TSMLHG'[max(0,'TSMLHG'.index(size)-1)]
+                        size_s = size_map[size]
+                        map_dict['Size'] = f'{size} ({size_s})'
+                        target.set_note(' | '.join([f'{k}: {v}' if v is not None else k for k, v in map_dict.items()]))
+                        results.append(f'Changing size of {target.name} to {size_s} ({size}) [for OTFBM]')
+                        show_map[0] = True
+            ef_desc = effect.get('desc', None) or None
+            ef_dur = effect.get('duration', '0') or '0'
+            if dur is not None:
+                ef_dur = dur
+            if 'd' in ef_dur:
+                if target != ch:
+                    existing_ef = target.get_effect(ef_name)
+                else:
+                    existing_ef = None
+                if existing_ef and (existing_dur := existing_ef.duration):
+                    ef_dur_roll = vroll(f'({ef_dur} [new],{existing_dur} [existing])kh1')
+                else:
+                    ef_dur_roll = vroll(ef_dur)
+                ef_dur_s = str(ef_dur_roll)
+                ef_dur = ef_dur_roll.total
+                extra = ''
+                if ef_dur > 10 and ef_dur <= 600:
+                    extra = f' [{ef_dur/10:.1f} minutes]'
+                elif ef_dur > 600 and ef_dur <= 14400:
+                    extra = f' [{ef_dur/600:.1f} hours]'
+                elif ef_dur > 14400:
+                    extra = f' [{ef_dur/14400:.1f} days]'
+                results.append(f'Duration: {ef_dur_s} rounds{extra}')
+            else:
+                if target != ch:
+                    existing_ef = target.get_effect(ef_name)
+                else:
+                    existing_ef = None
+                if existing_ef and (existing_dur := existing_ef.duration):
+                    ef_dur_roll = vroll(f'({ef_dur},{existing_dur})kh1')
+                    ef_dur = ef_dur_roll.total
+                    extra = ''
+                    if ef_dur > 10 and ef_dur <= 600:
+                        extra = f' [{ef_dur/10:.1f} minutes]'
+                    elif ef_dur > 600 and ef_dur <= 14400:
+                        extra = f' [{ef_dur/600:.1f} hours]'
+                    elif ef_dur > 14400:
+                        extra = f' [{ef_dur/14400:.1f} days]'
+                    results.append(f'Duration: {str(ef_dur_roll)} rounds{extra}')
+                else:
+                    ef_dur_roll = vroll(ef_dur)
+                    ef_dur = ef_dur_roll.total or None
+            ef_btns = effect.get('buttons', []) or []
+            ef_atts = effect.get('attacks', []) or []
+            ef_effs = effect.get('effects', {}) or {}
+            for k, v in ef_effs.items():
+                if typeof(v) == 'str' and v.startswith('{SB(') and v.endswith(')}'):
+                    sb = max(0,(int(v[4:-2])//2-target.stats.strength//2))
+                    ef_effs[k] = sb
+            ef_conc = effect.get('conc', False)
+            ef_pars = effect.get('parent', None) or None
+            if ef_pars in saved_effects:
+                ef_pars = saved_effects[ef_pars]
+            ef_save = effect.get('save_as', None) or None
+            ef_end = effect.get('end', False)
+            if target == ch:
+                results.append(f'__{target.name}__: *Not in combat*')
+            else:
+                if ef_conc:
+                    for _ef in target.effects:
+                        if _ef.conc:
+                            results.append(f'**Concentration**: Dropped {_ef.name} due to concentration')
+                            break
+                ef_tick = effect.get('tick_on_combatant_id', target.id)
+                ef = target.add_effect(ef_name, desc=ef_desc, duration=ef_dur, buttons=ef_btns, attacks=ef_atts,
+                                       passive_effects=ef_effs, concentration=ef_conc, parent=ef_pars,
+                                       tick_on_combatant_id=ef_tick, end=ef_end)
+                if ef_save is not None:
+                    saved_effects[ef_save] = ef
+                results.append(f'__{target.name}__: {str(ef).splitlines()[0]}')
+        elif effect['type'] == 'text':
+            new_f = (effect.get('title', 'Effect'), effect.get('text',''))
+            if all(new_f != f for f in fs):
+                fs.append(new_f)
+        elif effect['type'] == 'damage':
+            p_dmg = effect['damage']
+            if d_dmg:
+                p_dmg = f'{p_dmg}+{d_dmg}'
+            if do_max:
+                p_dmg = core.maximize_dice(p_dmg)
+                if has_gift:
+                    results.append('Maximizing damage/healing due to `gift` (Gift of the Ever-Living Ones)')
+                else:
+                    results.append('Maximizing damage/healing due to `max`')
+            dmg_s = []
+            dmg_total = 0
+            for _ in range(t_rr):
+                dmg = vroll(p_dmg)
+                dmg_s.append(str(dmg))
+                dmg_total += -dmg.total
+            p_overheal = effect.get('overheal', False)
+            hp_str = target.modify_hp(dmg_total, overflow=p_overheal)
+            f_title = f'{target.name} {hp_str} ({dmg_total:+d})'
+            f_body = '\n'.join([f'**{"Heal" if dmg_total>=0 else "Damage"}**: {s}' for s in dmg_s])
+            fs.append((f_title, f_body))
+        elif effect['type'] == 'temphp':
+            if target.temp_hp > 0:
+                thp = vroll(f'({target.temp_hp},{effect["amount"]})kh1')
+            else:
+                thp = vroll(effect['amount'])
+            results.append(f'THP: {thp}')
+            target.set_temp_hp(thp.total)
+        elif effect['type'] == 'save':
+            stat = stat_map[effect['stat'].lower()[:3]]
+            try:
+                dc = int(effect['dc'])
+            except:
+                dc = ch.spellbook.dc or 8+ch.stats.prof_bonus
+                results.append('Using character spell DC since the potion does not specify')
+            sadv = None if a_sadv == 0 else (True if a_sadv == 1 else False)
+            save_result = vroll(ch.saves.get(stat).d20(base_adv=sadv))
+            success = save_result.total >= dc
+            fs.append(('Meta', f'**DC**: {dc}\n**{stat[:3].upper()} Save**: {save_result}. {"Success!" if success else "Failure!"}'))
+            for _effect in effect['success' if success else 'fail']:
+                execute(_effect)
+
+    saved_effects = {}
+    for effect in tp_choice:
+        execute(effect)
+
+results.insert(0, f'Used {p_name} x{p_count}')
+
+# ============================================================
+# BAG MANAGEMENT
+# ============================================================
+
+if not ignore_bag:
+    using(bl='4119d62e-6a98-4153-bea9-0a99bb36da2c')
+    bags = bl.load_bags()
+    found_bags = []
+    for bag_name in bag_names:
+        for bag in bags:
+            if bag_name.lower() == bag[0].lower():
+                found_bags.append(bag)
+                break
+            if bag_name.lower() in bag[0].lower():
+                found_bags.append(bag)
+    if len(found_bags) == 0:
+        for bag_name in ['belt', 'potion']:
+            bag = bl.get_bag(bags, bag_name)
+            if bag:
+                found_bags.append(bag)
+        for bag in bags:
+            if bag not in found_bags:
+                found_bags.append(bag)
+    if len(found_bags) == 0:
+        found_bags = bags
+    simple_name = p_name.replace('Potion of ','')
+    candidates = [p_name, f'{simple_name} potion', simple_name]
+    if simple_name == 'healing':
+        candidates = [f'{p_name} (common)', f'{p_name} common', 'potion of common healing', p_name, f'{simple_name} potion']
+    bag_err = True
+    for item in candidates:
+        try:
+            the_bag, [item], bag_err = bl.modify_item(found_bags, item, -p_count)
+            if not bag_err:
+                break
+        except:
+            bag_err = True
+            item = p_name
+    if not bag_err:
+        count = the_bag[1].get(item, 0)
+        bl.save_bags(bags)
+        results.append(f'Updated bag {the_bag[0]}: {count}x {item} (-{p_count})')
+    else:
+        try:
+            the_bag, *_ = bl.modify_item(found_bags, item, 0)
+            count = the_bag[1].get(item, 0)
+        except:
+            count = 0
+        results.append(f'Bag unchanged due to not enough {p_name} in your bags (found {count}, need {p_count}). Potion effects still applied.')
+
+# ============================================================
+# BUILD OUTPUT
+# ============================================================
+
+desc = p_desc
+summary = '\n* '.join(['']+results)
+
+if len(t_uniq) == 1:
+    if t_uniq[0][1][0].name == ch_name:
+        title = f'{ch_name} drinks {p_name}!'
+    else:
+        title = f'{ch_name} administers {p_name} to {t_uniq[0][1][0].name}!'
+else:
+    title = f'{ch_name} administers {p_name} to multiple targets!'
+
+if potion.get('showHelp', True):
+    fs = fs + f_help + warns
+else:
+    fs = fs + warns
+
+# Handle OTFBM map link if size changed
+link = None
+if show_map[0] and not nomap:
+    # Simplified map link generation (inline from maplib)
+    try:
+        mapinfo = None
+        for combatant in co.combatants:
+            for attack in combatant.attacks:
+                if attack.name == 'map':
+                    mapinfo = attack.raw.automation[-1].text
+        if mapinfo:
+            summary = f'{summary}\n\n*Map updated - use `!map` to view*'
+    except:
+        pass
+
+fs.append(('__Summary__', summary))
+
+return core.embed(
+    title=title,
+    desc=desc,
+    fields=fs,
+    color=ch_color,
+    thumb=ch_image,
+    image=link,
+    footer=footer
+)
+</drac2>
