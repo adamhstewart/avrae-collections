@@ -38,8 +38,8 @@ me = c.me
 if not me:
     err(f'{ch.name} is not in initiative.')
 
-# Every real combatant (no group objects).
-everyone = [x for x in c.combatants if x.type != 'group']
+# Every real combatant (no group objects, and not maplib's token-less "Map" settings combatant).
+everyone = [x for x in c.combatants if x.type != 'group' and x.name != 'Map']
 by_id = {}
 for x in everyone:
     by_id[x.id] = x

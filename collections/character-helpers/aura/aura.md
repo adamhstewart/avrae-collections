@@ -6,7 +6,7 @@ Spread a paladin's Aura of Protection and Aura of Warding to allies with one com
 - `!aura add Vaelin "Vorn (Griffon)"` - apply the auras to named combatants (no range check).
 - `!aura drop Vaelin` / `!aura drop all` - remove your auras.
 
-Allies are player characters, plus anything controlled by a player who has a character in the fight (companions they added). Combatants the DM adds with `!i add` (a Lair, custom enemies) are never allies.
+Allies are player characters, plus anything controlled by a player who has a character in the fight (companions they added). Combatants the DM adds with `!i add` (a Lair, custom enemies) are never allies. If the DM also has a character in the fight, their monsters count as allies too; leave them out with `-x <name>`.
 
 **Several paladins:** each paladin's alias only removes the auras it applied, and never takes an aura off a creature that is still inside another paladin's aura. Auras applied with `!a` directly instead of this alias aren't tracked, so `!aura` won't remove them on a refresh; use `!aura drop <name>` for those.
 
