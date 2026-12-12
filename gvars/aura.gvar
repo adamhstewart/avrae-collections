@@ -220,7 +220,7 @@ def run(args):
             centre, anchor = centre_of(board.get_location(me), cells)
             area = board.draw_circle(centre, radius, build_only=True, anchor=anchor)
             near = [t.name for t, cov in board.targets_in(area)]
-            range_label = f'{radius} ft.'
+            range_label = f'{rng} ft.'
         else:
             err(f'Unknown auraRange `{mode}`. Use `grid` or `circle`, e.g. `{P}uvar auraRange circle`.')
         # The paladin always keeps their own aura.
