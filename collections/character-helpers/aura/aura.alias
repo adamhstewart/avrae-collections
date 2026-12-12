@@ -167,9 +167,11 @@ else:
     # race is only set for player characters, so DM combatants made with `!i add` don't count.
     player_ids = [x.controller for x in everyone if x.race is not None]
     allies = [x for x in everyone if x.id == me.id or x.race is not None or x.controller in player_ids]
-    # The combatant holding the map settings (often "Map" or "DM") usually has no token; don't warn about it.
-    holder = board.status()['map'].get('attachment')
-    missing = [x.name for x in allies if x.id != me.id and x.name != holder and board.get_location(x) is None]
+    # The combatant holding the map settings has no token; don't warn about it. maplib reports it as the
+    # attachment, or reports None and falls back to the OTFBM convention of a combatant named "Map" (or "DM").
+    holders = ['map', 'dm', str(board.status()['map'].get('attachment')).lower()]
+    missing = [x.name for x in allies
+               if x.id != me.id and x.name.lower() not in holders and board.get_location(x) is None]
     # The paladin always keeps their own aura, whatever targets_in_range returns for the origin.
     near = [me.name] + [t.name for t, d in board.targets_in_range(me, rng)]
     targets = [x for x in allies if x.name in near and x.id not in excluded_ids]
