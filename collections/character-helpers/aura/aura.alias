@@ -38,8 +38,8 @@ me = c.me
 if not me:
     err(f'{ch.name} is not in initiative.')
 
-# Every real combatant (no group objects, and not maplib's token-less "Map" settings combatant).
-everyone = [x for x in c.combatants if x.type != 'group' and x.name != 'Map']
+# Every real combatant (no group objects).
+everyone = [x for x in c.combatants if x.type != 'group']
 by_id = {}
 for x in everyone:
     by_id[x.id] = x
@@ -167,7 +167,9 @@ else:
     # race is only set for player characters, so DM combatants made with `!i add` don't count.
     player_ids = [x.controller for x in everyone if x.race is not None]
     allies = [x for x in everyone if x.id == me.id or x.race is not None or x.controller in player_ids]
-    missing = [x.name for x in allies if x.id != me.id and board.get_location(x) is None]
+    # The combatant holding the map settings (often "Map" or "DM") usually has no token; don't warn about it.
+    holder = board.status()['map'].get('attachment')
+    missing = [x.name for x in allies if x.id != me.id and x.name != holder and board.get_location(x) is None]
     # The paladin always keeps their own aura, whatever targets_in_range returns for the origin.
     near = [me.name] + [t.name for t, d in board.targets_in_range(me, rng)]
     targets = [x for x in allies if x.name in near and x.id not in excluded_ids]
