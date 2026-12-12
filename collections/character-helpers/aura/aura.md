@@ -12,4 +12,6 @@ Allies are player characters, plus anything controlled by a player who has a cha
 
 Aura of Warding's resistance to spell damage isn't applied automatically; players still apply it themselves.
 
-**Range (house rule):** the aura is a circle centred on the paladin's token, with radius = aura range (10 ft., 30 ft. at Paladin 18) plus half the token's width rounded down: Medium 12 ft., Large 15 ft., Huge 17 ft., Gargantuan 20 ft. A creature is in the aura when at least half of one of its squares is inside the circle. Height is ignored.
+**Range:** set `auraRange` to choose how range is measured. The player's uvar wins, then the server's svar, then `grid`.
+- `grid` (default): grid distance from the paladin's closest occupied square, including height.
+- `circle` (house rule, e.g. `!svar auraRange circle`): the aura is a circle centred on the paladin's token, with radius = aura range (10 ft., 30 ft. at Paladin 18) plus half the token's width rounded down: Medium 12 ft., Large 15 ft., Huge 17 ft., Gargantuan 20 ft. A creature is in the aura when at least half of one of its squares is inside the circle. Height is ignored.
