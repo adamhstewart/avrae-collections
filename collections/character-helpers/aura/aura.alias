@@ -45,7 +45,7 @@ def resolve(names):
             if hits[0].name not in [f.name for f in found]:
                 found.append(hits[0])
         elif hits:
-            warns.append(f'"{n}" matches ' + ', '.join(x.name for x in hits) + ' (skipped)')
+            warns.append(f'"{n}" matches ' + ', '.join([x.name for x in hits]) + ' (skipped)')
         else:
             warns.append(f'"{n}" not found (skipped)')
     return found, warns
@@ -67,12 +67,12 @@ def apply_lines(names):
     """One action command per aura the paladin has."""
     if not names or not mine:
         return []
-    ts = ' '.join(f'-t "{esc(n)}"' for n in names)
+    ts = ' '.join([f'-t "{esc(n)}"' for n in names])
     return [f'{P}a "{a}" {ts}' for a in mine]
 
 def summary(title, parts):
     # multiline runs one command per line, so the summary must stay on one line.
-    desc = ' | '.join(p for p in parts if p) or 'Nothing to do.'
+    desc = ' | '.join([p for p in parts if p]) or 'Nothing to do.'
     return f'{P}embed -title "{esc(title)}" -desc "{esc(desc)}" -footer "{P}{al} ? | Paladin aura spreader"'
 
 def need_auras():
@@ -96,6 +96,8 @@ if sub == 'drop':
 
 elif sub == 'add':
     need_auras()
+    if not c.me:
+        err(f'{ch.name} is not in initiative, so the aura actions can\'t apply their effects.')
     targets, warns = resolve(args[1:])
     if not targets and not warns:
         err(f'Who should get the aura? Use `{P}{al} add <name> [<name> ...]`.')
@@ -123,7 +125,8 @@ else:
     pc_controllers = [x.controller for x in everyone if not x.monster_name]
     allies = [x for x in everyone if not x.monster_name or x.controller in pc_controllers]
     missing = [x.name for x in allies if x.name != me.name and board.get_location(x) is None]
-    near = [t.name for t, d in board.targets_in_range(me, rng)]
+    # The paladin always keeps their own aura, whatever targets_in_range returns for the origin.
+    near = [me.name] + [t.name for t, d in board.targets_in_range(me, rng)]
     targets = [x.name for x in allies if x.name in near and x.name not in excluded_names]
 
     drop(everyone)
