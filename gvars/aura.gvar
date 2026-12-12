@@ -18,6 +18,26 @@
 # effects), so an effect is removed only when no other paladin still covers it.
 using(maplib='43a980ab-fcae-4baa-9d66-260b2b0d8672')
 
+LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+
+def centre_of(loc, cells):
+    """Cell and anchor at the centre of a token whose top-left square is loc and which is cells wide.
+    Odd widths centre on the middle square; even widths centre on the corner between the middle squares."""
+    loc = loc.upper()
+    i = 0
+    while loc[i] in LETTERS:
+        i += 1
+    col = 0
+    for ch in loc[:i]:
+        col = col * 26 + LETTERS.index(ch) + 1
+    row = int(loc[i:]) + cells // 2
+    col += cells // 2
+    name = ''
+    while col > 0:
+        col, r = (col - 1) // 26, (col - 1) % 26
+        name = LETTERS[r] + name
+    return f'{name}{row}', ('center' if cells % 2 else 'corner')
+
 def run(args):
 
     AURAS = ['Aura of Protection', 'Aura of Warding']
@@ -28,7 +48,7 @@ def run(args):
     c = combat()
 
     usage = (f'`{P}{al}` - refresh after moving: apply your auras to every ally in range on the map '
-             f'(10 ft., 30 ft. at Paladin 18) and remove them from allies who left it.\n'
+             f'(a circle: 10 ft. + half your token, 30 ft. at Paladin 18) and remove them from allies who left it.\n'
              f'`{P}{al} -x <name>` - refresh, but leave <name> out. Repeat `-x` for more.\n'
              f'`{P}{al} add <name> [<name> ...]` - apply your auras to the named combatants.\n'
              f'`{P}{al} drop <name> [<name> ...]` - remove your auras from the named combatants.\n'
@@ -182,15 +202,22 @@ def run(args):
         holders = ['map', 'dm', str(board.status()['map'].get('attachment')).lower()]
         missing = [x.name for x in allies
                    if x.id != me.id and x.name.lower() not in holders and board.get_location(x) is None]
-        # The paladin always keeps their own aura, whatever targets_in_range returns for the origin.
-        near = [me.name] + [t.name for t, d in board.targets_in_range(me, rng)]
+        # Server rule: an aura is a circle centred on the paladin's token with radius = aura range plus half
+        # the token's width rounded down (10 ft. aura: Medium 12, Large 15, Huge 17). A creature is inside
+        # when at least half of one of its squares is covered (maplib's targets_in default).
+        cells = {'L': 2, 'H': 3, 'G': 4}.get(board.get_size(me), 1)
+        radius = rng + (cells * 5) // 2
+        centre, anchor = centre_of(board.get_location(me), cells)
+        area = board.draw_circle(centre, radius, build_only=True, anchor=anchor)
+        # The paladin always keeps their own aura.
+        near = [me.name] + [t.name for t, cov in board.targets_in(area)]
         targets = [x for x in allies if x.name in near and x.id not in excluded_ids]
         target_ids = [x.id for x in targets]
 
         removed, kept = release([by_id[t] for t in mine_ids if t not in target_ids])
         save(target_ids)
         lines = apply_lines(targets)
-        parts = [f'In range ({rng} ft.): ' + ', '.join([x.name for x in targets])] + release_parts(removed, kept)
+        parts = [f'In range ({radius} ft. circle): ' +', '.join([x.name for x in targets])] + release_parts(removed, kept)
         if excluded:
             parts.append('Left out: ' + ', '.join([x.name for x in excluded]))
         if missing:

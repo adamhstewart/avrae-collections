@@ -1,4 +1,4 @@
-Spread a paladin's Aura of Protection and Aura of Warding to allies with one command. The auras are applied through the paladin's own actions; the alias removes your aura from allies who leave it and works out who is in range on the OTFBM map (10 ft., 30 ft. at Paladin 18), using justhalf's [maplib](https://avrae-maplib.justhalf.page/).
+Spread a paladin's Aura of Protection and Aura of Warding to allies with one command. The auras are applied through the paladin's own actions; the alias removes your aura from allies who leave it and works out who is in range on the OTFBM map, using justhalf's [maplib](https://avrae-maplib.justhalf.page/).
 
 **Usage**
 - `!aura` - after moving: apply your auras to every ally in range and remove them from allies who left it.
@@ -11,3 +11,5 @@ Allies are player characters, plus anything controlled by a player who has a cha
 **Several paladins:** each paladin's alias only removes the auras it applied, and never takes an aura off a creature that is still inside another paladin's aura. Auras applied with `!a` directly instead of this alias aren't tracked, so `!aura` won't remove them on a refresh; use `!aura drop <name>` for those.
 
 Aura of Warding's resistance to spell damage isn't applied automatically; players still apply it themselves.
+
+**Range (house rule):** the aura is a circle centred on the paladin's token, with radius = aura range (10 ft., 30 ft. at Paladin 18) plus half the token's width rounded down: Medium 12 ft., Large 15 ft., Huge 17 ft., Gargantuan 20 ft. A creature is in the aura when at least half of one of its squares is inside the circle. Height is ignored.
