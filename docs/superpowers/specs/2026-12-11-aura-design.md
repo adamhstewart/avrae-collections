@@ -33,9 +33,17 @@ the whole refresh.
   (Warding only for Oath of the Ancients).
 
 ## Builder's calls (flag for review)
-- "Ally" = any PC (no `monster_name`), plus any combatant whose `controller` is a
-  player who controls a PC in this combat (catches player-added companions like
-  "Vorn (Griffon)"; at this table players add their own companions).
+- "Ally" = any player character (`race` is set; Avrae sets it only for characters),
+  plus any combatant whose `controller` controls a player character in this combat
+  (catches player-added companions like "Vorn (Griffon)"). DMs sometimes use
+  `!i add` (Lair, custom enemies); those have no race, so they and the DM's
+  monsters are never allies.
+- Two paladins in a party is normal. Effects don't record who applied them, so each
+  paladin's coverage is stored in combat metadata `paladinAuras`
+  ({paladin combatant id: [target ids]}). Refresh and `drop` only release the
+  paladin's own targets, and an effect is removed only when no other paladin's
+  record still covers that creature. Avrae replaces same-name effects, so a
+  creature holds one effect per aura regardless.
 - `-x <name>` excludes a combatant from the refresh; `!aura add` covers misses.
 - Combatants with no token on the map are skipped and listed in a warning.
 - Outside initiative: error with usage text.
