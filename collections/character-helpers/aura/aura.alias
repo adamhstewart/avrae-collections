@@ -1,0 +1,139 @@
+<drac2>
+# Spread a paladin's Aura of Protection / Aura of Warding to allies.
+# Applying always goes through the character's own actions; this alias only
+# removes stale effects and works out who should get them.
+using(maplib='43a980ab-fcae-4baa-9d66-260b2b0d8672')
+
+AURAS = ['Aura of Protection', 'Aura of Warding']
+P = ctx.prefix
+al = ctx.alias
+args = &ARGS&
+ch = character()
+c = combat()
+
+usage = (f'`{P}{al}` - refresh: drop the auras from everyone, then apply them to every ally in range on the map '
+         f'(10 ft., 30 ft. at Paladin 18).\n'
+         f'`{P}{al} -x <name>` - refresh, but leave <name> out. Repeat `-x` for more.\n'
+         f'`{P}{al} add <name> [<name> ...]` - apply the auras to the named combatants.\n'
+         f'`{P}{al} drop <name> [<name> ...]` - remove the auras from the named combatants.\n'
+         f'`{P}{al} drop all` - remove the auras from everyone.\n\n'
+         f'Allies are PCs, plus anything controlled by a player who has a PC in this fight (companions).')
+
+def esc(s):
+    return str(s).replace('"', '\\"')
+
+if args and args[0].lower() in ['?', '-?', 'h', 'help']:
+    return f'embed -title "Paladin Auras" -desc "{esc(usage)}" -footer "{P}{al} ? | Paladin aura spreader"'
+
+if not c:
+    err(f'This alias needs initiative to be running.\n\n{usage}')
+
+# Every real combatant (no group objects).
+everyone = [x for x in c.combatants if x.type != 'group']
+
+# Auras this character actually has, as an action or an attack.
+owned = [a.name for a in ch.actions] + [a.name for a in ch.attacks]
+mine = [a for a in AURAS if a in owned]
+
+def resolve(names):
+    """Match names to combatants: exact (case-insensitive) first, else a unique partial match."""
+    found, warns = [], []
+    for n in names:
+        low = n.lower()
+        hits = [x for x in everyone if x.name.lower() == low] or [x for x in everyone if low in x.name.lower()]
+        if len(hits) == 1:
+            if hits[0].name not in [f.name for f in found]:
+                found.append(hits[0])
+        elif hits:
+            warns.append(f'"{n}" matches ' + ', '.join(x.name for x in hits) + ' (skipped)')
+        else:
+            warns.append(f'"{n}" not found (skipped)')
+    return found, warns
+
+def drop(cs):
+    """Remove both aura effects; return names that lost at least one."""
+    out = []
+    for x in cs:
+        hit = False
+        for a in AURAS:
+            if x.get_effect(a, strict=True):
+                x.remove_effect(a, strict=True)
+                hit = True
+        if hit:
+            out.append(x.name)
+    return out
+
+def apply_lines(names):
+    """One action command per aura the paladin has."""
+    if not names or not mine:
+        return []
+    ts = ' '.join(f'-t "{esc(n)}"' for n in names)
+    return [f'{P}a "{a}" {ts}' for a in mine]
+
+def summary(title, parts):
+    # multiline runs one command per line, so the summary must stay on one line.
+    desc = ' | '.join(p for p in parts if p) or 'Nothing to do.'
+    return f'{P}embed -title "{esc(title)}" -desc "{esc(desc)}" -footer "{P}{al} ? | Paladin aura spreader"'
+
+def need_auras():
+    if not mine:
+        err(f'{ch.name} has no "Aura of Protection" or "Aura of Warding" action.')
+
+sub = args[0].lower() if args else ''
+lines, parts = [], []
+
+if sub == 'drop':
+    names = args[1:]
+    if not names:
+        err(f'Who should lose the aura? Use `{P}{al} drop <name>` or `{P}{al} drop all`.')
+    if 'all' in [n.lower() for n in names]:
+        targets, warns = everyone, []
+    else:
+        targets, warns = resolve(names)
+    dropped = drop(targets)
+    parts = ['Removed from: ' + (', '.join(dropped) or 'nobody had it')] + warns
+    lines = [summary(f'{ch.name} drops their aura', parts)]
+
+elif sub == 'add':
+    need_auras()
+    targets, warns = resolve(args[1:])
+    if not targets and not warns:
+        err(f'Who should get the aura? Use `{P}{al} add <name> [<name> ...]`.')
+    lines = apply_lines([x.name for x in targets])
+    if warns:
+        lines.append(summary('Some names were skipped', warns))
+
+elif sub and not sub.startswith('-'):
+    err(f'Unknown option `{args[0]}`.\n\n{usage}')
+
+else:
+    # Refresh by range.
+    need_auras()
+    me = c.me
+    if not me:
+        err(f'{ch.name} is not in initiative.')
+    board = maplib.open_map()
+    if board.get_location(me) is None:
+        err(f'{me.name} has no token on the map, so range can\'t be measured. Use `{P}{al} add` instead.')
+    rng = 30 if ch.levels.get('Paladin', 0) >= 18 else 10
+
+    excluded, warns = resolve(argparse(args).get('x'))
+    excluded_names = [x.name for x in excluded]
+
+    pc_controllers = [x.controller for x in everyone if not x.monster_name]
+    allies = [x for x in everyone if not x.monster_name or x.controller in pc_controllers]
+    missing = [x.name for x in allies if x.name != me.name and board.get_location(x) is None]
+    near = [t.name for t, d in board.targets_in_range(me, rng)]
+    targets = [x.name for x in allies if x.name in near and x.name not in excluded_names]
+
+    drop(everyone)
+    lines = apply_lines(targets)
+    parts = [f'In range ({rng} ft.): ' + ', '.join(targets)]
+    if excluded_names:
+        parts.append('Left out: ' + ', '.join(excluded_names))
+    if missing:
+        parts.append('Not on map: ' + ', '.join(missing))
+    lines.append(summary(f'{me.name} refreshes their aura', parts + warns))
+
+return 'multiline\n' + '\n'.join(lines)
+</drac2>
