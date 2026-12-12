@@ -220,7 +220,7 @@ def run(args):
             centre, anchor = centre_of(board.get_location(me), cells)
             area = board.draw_circle(centre, radius, build_only=True, anchor=anchor)
             near = [t.name for t, cov in board.targets_in(area)]
-            range_label = f'{radius} ft. circle'
+            range_label = f'{radius} ft.'
         else:
             err(f'Unknown auraRange `{mode}`. Use `grid` or `circle`, e.g. `{P}uvar auraRange circle`.')
         # The paladin always keeps their own aura.
@@ -231,7 +231,7 @@ def run(args):
         removed, kept = release([by_id[t] for t in mine_ids if t not in target_ids])
         save(target_ids)
         lines = apply_lines(targets)
-        parts = [f'In range ({range_label}): ' + ', '.join([x.name for x in targets])] + release_parts(removed, kept)
+        parts = [f'In the {range_label} aura from {me.name}: ' + ', '.join([x.name for x in targets])] + release_parts(removed, kept)
         if excluded:
             parts.append('Left out: ' + ', '.join([x.name for x in excluded]))
         if missing:
