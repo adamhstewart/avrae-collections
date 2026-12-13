@@ -8,6 +8,8 @@ Spread a paladin's auras to allies with one command: Aura of Protection, Aura of
 
 Allies are player characters, plus anything controlled by a player who has a character in the fight (companions they added). Combatants the DM adds with `!i add` (a Lair, custom enemies) are never allies. If the DM also has a character in the fight, their monsters count as allies too; leave them out with `-x <name>`.
 
+**No double bonuses:** the paladin running `!aura` never gets the effect, since their sheet already gives them the aura. Nor does anyone who already has that aura: Paladin 6+ for Aura of Protection, Paladin 10+ for Aura of Courage, or anyone with the aura as an attack. A second paladin's oath aura set up as an action can't be detected.
+
 **Several paladins:** each paladin's alias only removes the auras it applied, and never takes an aura off a creature that is still inside another paladin's aura. Auras applied with `!a` directly instead of this alias aren't tracked, so `!aura` won't remove them on a refresh; use `!aura drop <name>` for those.
 
 Aura of Warding's resistance to spell damage isn't applied automatically; players still apply it themselves.

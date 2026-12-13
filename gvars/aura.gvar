@@ -134,12 +134,25 @@ def run(args):
             records.pop(me.id)
         c.set_metadata(KEY, dump_json(records))
 
+    def has_own(x, a):
+        """Whether x already gets aura a from its own sheet, so the effect would double it.
+        Other combatants expose levels and attacks but not actions, so oath auras set up as
+        actions on another paladin can't be detected."""
+        if x.id == me.id:
+            return True
+        lv = x.levels.get('Paladin', 0)
+        if (a == 'Aura of Protection' and lv >= 6) or (a == 'Aura of Courage' and lv >= 10):
+            return True
+        return a in [t.name for t in x.attacks]
+
     def apply_lines(cs):
-        """One action command per aura the paladin has."""
-        if not cs or not mine:
-            return []
-        ts = ' '.join([f'-t "{esc(x.name)}"' for x in cs])
-        return [f'{P}a "{a}" {ts}' for a in mine]
+        """One action command per aura the paladin has, skipping anyone who already has that aura."""
+        lines = []
+        for a in mine:
+            ts = [x for x in cs if not has_own(x, a)]
+            if ts:
+                lines.append(f'{P}a "{a}" ' + ' '.join([f'-t "{esc(x.name)}"' for x in ts]))
+        return lines
 
     def summary(title, parts):
         # multiline runs one command per line, so the summary must stay on one line.
@@ -201,7 +214,7 @@ def run(args):
 
         # race is only set for player characters, so DM combatants made with `!i add` don't count.
         player_ids = [x.controller for x in everyone if x.race is not None]
-        allies = [x for x in everyone if x.id == me.id or x.race is not None or x.controller in player_ids]
+        allies = [x for x in everyone if x.id != me.id and (x.race is not None or x.controller in player_ids)]
         # The combatant holding the map settings has no token; don't warn about it. maplib reports it as the
         # attachment, or reports None and falls back to the OTFBM convention of a combatant named "Map" (or "DM").
         holders = ['map', 'dm', str(board.status()['map'].get('attachment')).lower()]
@@ -226,15 +239,13 @@ def run(args):
             range_label = f'{rng} ft.'
         else:
             err(f'Unknown auraRange `{mode}`. Use `grid` or `circle`, e.g. `{P}uvar auraRange circle`.')
-        # The paladin always keeps their own aura.
-        near = [me.name] + near
         targets = [x for x in allies if x.name in near and x.id not in excluded_ids]
         target_ids = [x.id for x in targets]
 
         removed, kept = release([by_id[t] for t in mine_ids if t not in target_ids])
         save(target_ids)
         lines = apply_lines(targets)
-        parts = [f'In the {range_label} aura from {me.name}: ' + ', '.join([x.name for x in targets])] + release_parts(removed, kept)
+        parts = [f'In the {range_label} aura from {me.name}: ' + (', '.join([x.name for x in targets]) or 'nobody')] + release_parts(removed, kept)
         if excluded:
             parts.append('Left out: ' + ', '.join([x.name for x in excluded]))
         if missing:
