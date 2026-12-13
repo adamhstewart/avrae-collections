@@ -1,4 +1,4 @@
-Spread a paladin's Aura of Protection and Aura of Warding to allies with one command. The auras are applied through the paladin's own actions; the alias removes your aura from allies who leave it and works out who is in range on the OTFBM map, using justhalf's [maplib](https://avrae-maplib.justhalf.page/).
+Spread a paladin's auras to allies with one command: Aura of Protection, Aura of Courage, Aura of Devotion, Aura of Warding and Aura of the Sentinel. The alias uses whichever of these the character has as an action (exact name) and skips the rest. The auras are applied through the paladin's own actions; the alias removes your aura from allies who leave it and works out who is in range on the OTFBM map, using justhalf's [maplib](https://avrae-maplib.justhalf.page/).
 
 **Usage**
 - `!aura` - after moving: apply your auras to every ally in range and remove them from allies who left it.

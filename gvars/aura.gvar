@@ -8,7 +8,7 @@
 # A gvar module never sees &ARGS& and runs once at import, so the alias code lives in
 # run(); helpers defined inside it see its variables (Draconic closures).
 #
-# Spread a paladin's Aura of Protection / Aura of Warding to allies.
+# Spread a paladin's ally auras (Protection, Courage, Devotion, Warding, Sentinel) to allies.
 # Applying always goes through the character's own actions; this alias only
 # removes stale effects and works out who should get them.
 #
@@ -40,7 +40,9 @@ def centre_of(loc, cells):
 
 def run(args):
 
-    AURAS = ['Aura of Protection', 'Aura of Warding']
+    # Ally auras that work as a plain effect with the paladin's own range. Only the ones the character has
+    # as an action or attack are used.
+    AURAS = ['Aura of Protection', 'Aura of Courage', 'Aura of Devotion', 'Aura of Warding', 'Aura of the Sentinel']
     KEY = 'paladinAuras'
     P = ctx.prefix
     al = ctx.alias
@@ -154,7 +156,7 @@ def run(args):
 
     def need_auras():
         if not mine:
-            err(f'{ch.name} has no "Aura of Protection" or "Aura of Warding" action.')
+            err(f'{ch.name} has no aura action. Supported: ' + ', '.join(AURAS) + '.')
 
     sub = args[0].lower() if args else ''
     lines = []
