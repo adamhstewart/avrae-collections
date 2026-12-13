@@ -205,8 +205,9 @@ def run(args):
         holders = ['map', 'dm', str(board.status()['map'].get('attachment')).lower()]
         missing = [x.name for x in allies
                    if x.id != me.id and x.name.lower() not in holders and board.get_location(x) is None]
-        # How to measure range: auraRange uvar (or cvar), else the server's svar, else grid.
-        mode = str(get('auraRange') or get_svar('auraRange') or 'grid').strip().lower()
+        # How to measure range: auraRange cvar, else uvar, else the server's svar, else grid.
+        # (get() can't be used here: inside a gvar module it doesn't see cvars or uvars.)
+        mode = str(ch.get_cvar('auraRange') or get_uvar('auraRange') or get_svar('auraRange') or 'grid').strip().lower()
         if mode == 'grid':
             # Grid distance from the paladin's closest occupied square, in 3D (maplib targets_in_range).
             near = [t.name for t, d in board.targets_in_range(me, rng)]
